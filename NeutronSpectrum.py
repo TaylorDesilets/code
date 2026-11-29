@@ -54,7 +54,6 @@ def detect_energy_column(df):
     for col in candidates:
         if col in df.columns:
             return col
-    # Fallback: look for any column containing 'energy' or 'ekin' (excluding muon primary energy)
     for col in df.columns:
         low = col.lower()
         if ("energy" in low or "ekin" in low) and "muon" not in low and "initial" not in low:
@@ -67,7 +66,6 @@ def load_neutron_energies(filepath):
     df = pd.read_csv(filepath)
     df.columns = df.columns.str.strip()
 
-    # Filter for neutrons if the file contains mixed secondary particles
     for p_col in ["secondaryName", "particleName", "ParticleName", "particle"]:
         if p_col in df.columns:
             df = df[df[p_col].astype(str).str.strip() == "neutron"]
@@ -75,20 +73,23 @@ def load_neutron_energies(filepath):
 
     energy_col = detect_energy_column(df)
     energies = pd.to_numeric(df[energy_col], errors="coerce").dropna()
-    energies = energies[energies > 0].values  # Keep strictly positive energies for log binning
+    energies = energies[energies > 0].values
     return energies, energy_col
 
 
 # ==========================================
-# 3. Generate One Plot Per Layer (5 Total)
+# 3. Generate Combined Multi-Panel Canvas
 # ==========================================
-# Logarithmic energy bins spanning thermal/epithermal up to GeV scale (in MeV)
-# Adjust 1e-9 to 1e-3 if your simulation cuts off below 1 keV
 BINS = np.logspace(-9, 4, 80)
 
-for layer_idx, layer_info in LAYERS.items():
-    fig, ax = plt.subplots(figsize=(9, 6), dpi=200)
-    detected_col_label = "Energy (MeV)"
+# 3x2 grid for 5 panels (leaves bottom-right subplot blank or for a global legend)
+fig, axes = plt.subplots(3, 2, figsize=(16, 15), dpi=200, sharex=True, sharey=True)
+axes = axes.flatten()
+
+detected_col_label = "Energy (MeV)"
+
+for idx, (layer_idx, layer_info) in enumerate(LAYERS.items()):
+    ax = axes[idx]
 
     for lab in LABS:
         lab_name = lab["name"]
@@ -106,7 +107,6 @@ for layer_idx, layer_info in LAYERS.items():
             print(f"[WARNING] 0 neutrons found in {csv_path}")
             continue
 
-        # Step histogram overlays cleanly without obscuring overlapping curves
         ax.hist(
             energies,
             bins=BINS,
@@ -118,23 +118,31 @@ for layer_idx, layer_info in LAYERS.items():
 
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlabel(f"Neutron Kinetic Energy [{detected_col_label}]", fontsize=12, fontweight="bold")
-    ax.set_ylabel("Counts", fontsize=12, fontweight="bold")
-    ax.set_title(
-        f"Neutron Energy Spectrum — {layer_info['title']}",
-        fontsize=13,
-        fontweight="bold",
-        pad=12,
-    )
-
+    ax.set_title(layer_info["title"], fontsize=11.5, fontweight="bold", pad=8)
     ax.grid(True, which="major", linestyle="--", linewidth=0.6, alpha=0.6)
     ax.grid(True, which="minor", linestyle=":", linewidth=0.4, alpha=0.35)
-    ax.legend(title="Underground Laboratory", fontsize=10.5, title_fontsize=11, frameon=True, loc="upper right")
+    ax.legend(title="Underground Laboratory", fontsize=9.5, title_fontsize=10, frameon=True, loc="upper right")
 
-    plt.tight_layout()
-    out_file = os.path.join(SAVE_DIR, f"{layer_info['short']}_neutron_spectrum.png")
-    plt.savefig(out_file, bbox_inches="tight")
-    plt.close(fig)
-    print(f"Saved: {out_file}")
+    # Show axis labels on outer edges (including bottom-right of left column and bottom-left of right column)
+    if idx % 2 == 0:
+        ax.set_ylabel("Counts", fontsize=11, fontweight="bold")
+    if idx >= 3:
+        ax.set_xlabel(f"Neutron Kinetic Energy [{detected_col_label}]", fontsize=11, fontweight="bold")
+        ax.tick_params(labelbottom=True)
 
-print("\nDone! All 5 layer plots saved to:", SAVE_DIR)
+# Hide the unused 6th subplot slot
+axes[5].axis("off")
+
+fig.suptitle(
+    "Neutron Energy Spectra Across Shielding Layers",
+    fontsize=16,
+    fontweight="bold",
+    y=0.995,
+)
+
+plt.tight_layout(rect=[0, 0, 1, 0.975])
+out_file = os.path.join(SAVE_DIR, "all_layers_neutron_spectra_combined.png")
+plt.savefig(out_file, bbox_inches="tight")
+plt.close(fig)
+
+print(f"\nDone! Combined 5-layer plot saved to: {out_file}")
