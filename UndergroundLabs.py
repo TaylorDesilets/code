@@ -140,11 +140,11 @@ def format_flux_with_err(val, err):
 
 
 def process_setup(setup_idx):
-    print("=" * 112)
+    print("=" * 145)
     print(f"{SETUPS[setup_idx]} | Total Fractional Systematic Uncertainty: {SYS_ERR_FRACTION:.2%}")
-    print("-" * 112)
-    print(f"{'Site':<15} | {'Depth (km.w.e.)':<15} | {'N_neutrons':>10} | {'Stat Err':>10} | {'Flux +/- Total Err (m^-2 s^-1)':>32}")
-    print("-" * 112)
+    print("-" * 145)
+    print(f"{'Site':<15} | {'Depth (km.w.e.)':<15} | {'N_neutrons':>10} | {'Stat Err':>10} | {'Rate +/- Total Err (s^-1)':>30} | {'Flux +/- Total Err (m^-2 s^-1)':>32}")
+    print("-" * 145)
 
     sim_data = {}
     for site, cfg in SITES_META.items():
@@ -158,17 +158,29 @@ def process_setup(setup_idx):
         N_s = M_corr * N_mu_simulated
 
         t_live = sim_livetime(N_mu_simulated, cfg['Phi_mu'], cfg['R_gen'])
-        flux = N_s / (t_live * cfg['area'])
 
+        # Neutron rate (neutrons / second)
+        rate = N_s / t_live
+        rate_stat_err = (f_corr * np.sqrt(n_count)) / t_live if n_count > 0 else 0.0
+        rate_sys_err = rate * SYS_ERR_FRACTION
+        rate_total_err = np.sqrt(rate_stat_err**2 + rate_sys_err**2)
+
+        # Neutron flux (neutrons / m^2 / second)
+        flux = N_s / (t_live * cfg['area'])
         stat_err = (f_corr * np.sqrt(n_count)) / (t_live * cfg['area']) if n_count > 0 else 0.0
         sys_err = flux * SYS_ERR_FRACTION
         total_err = np.sqrt(stat_err**2 + sys_err**2)
         rel_stat = (stat_err / flux * 100.0) if flux > 0 else 0.0
 
-        print(f"{site:<15} | {cfg['depth']:<15.2f} | {n_count:>10,} | {rel_stat:>9.2f}% | {flux:>12.4e} +/- {total_err:<12.4e}")
+        print(
+            f"{site:<15} | {cfg['depth']:<15.2f} | {n_count:>10,} | {rel_stat:>9.2f}% | "
+            f"{rate:>12.4e} +/- {rate_total_err:<12.4e} | {flux:>12.4e} +/- {total_err:<12.4e}"
+        )
 
         sim_data[site] = {
             'depth': cfg['depth'],
+            'rate': rate,
+            'rate_err': rate_total_err,
             'flux': flux,
             'err': total_err,
             'color': cfg['color'],
@@ -176,7 +188,7 @@ def process_setup(setup_idx):
             'ms': cfg['ms']
         }
 
-    print("=" * 112 + "\n")
+    print("=" * 145 + "\n")
     return sim_data
 
 
